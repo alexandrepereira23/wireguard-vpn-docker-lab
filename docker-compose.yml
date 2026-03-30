@@ -1,0 +1,92 @@
+# docker-compose.yml — Lab VPN WireGuard (Site-to-Site)
+# Compatível com Docker Desktop para Windows
+
+networks:
+  site-a-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.1.0/24
+
+  site-b-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.2.0/24
+
+  vpn-underlay:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.100.0/24
+
+services:
+
+  # ──────────────────── SITE A (Matriz) ────────────────────
+  wg-site-a:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: wg-site-a
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv4.ip_forward=1
+    volumes:
+      - ./configs/wg-site-a:/config/wg_confs
+    networks:
+      site-a-net:
+        ipv4_address: 172.30.1.2
+      vpn-underlay:
+        ipv4_address: 172.30.100.10
+    restart: unless-stopped
+
+  web-site-a:
+    image: nginx:alpine
+    container_name: web-site-a
+    volumes:
+      - ./configs/nginx/site-a.html:/usr/share/nginx/html/index.html:ro
+    networks:
+      - site-a-net
+    depends_on:
+      - wg-site-a
+
+  # ──────────────────── SITE B (Filial) ────────────────────
+  wg-site-b:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: wg-site-b
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv4.ip_forward=1
+    volumes:
+      - ./configs/wg-site-b:/config/wg_confs
+    networks:
+      site-b-net:
+        ipv4_address: 172.30.2.2
+      vpn-underlay:
+        ipv4_address: 172.30.100.20
+    restart: unless-stopped
+
+  web-site-b:
+    image: nginx:alpine
+    container_name: web-site-b
+    volumes:
+      - ./configs/nginx/site-b.html:/usr/share/nginx/html/index.html:ro
+    networks:
+      - site-b-net
+    depends_on:
+      - wg-site-b
+
+  # ──────────────── CLIENTE — para testes ──────────────────
+  client-site-a:
+    image: alpine:latest
+    container_name: client-site-a
+    command: >
+      sh -c "apk add --no-cache curl iputils traceroute > /dev/null 2>&1 && sleep infinity"
+    networks:
+      - site-a-net
+    depends_on:
+      - wg-site-a
